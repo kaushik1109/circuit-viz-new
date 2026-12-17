@@ -10,19 +10,15 @@ def render(components, results, voltages, title, out_base):
     # =============================================================================
     # LAY OUT CIRCUIT NODES AND PARALLEL BRANCHES
     # =============================================================================
-    nodes = ["0"] + sorted(
-        {node for component in components for node in component["nodes"]} - {"0"}
-    )
+    nodes = ["0"] + sorted({node for component in components for node in component["nodes"]} - {"0"})
     width, height = max(820, 240 * max(1, len(nodes) - 1)), 650
-    center_x = width / 2
-    positions = {"0": (center_x, 490)}
-    upper_nodes = nodes[1:]
-    if len(upper_nodes) == 1:
-        positions[upper_nodes[0]] = (center_x, 160)
-    else:
-        left, right = 155, width - 155
-        for i, node in enumerate(upper_nodes):
-            positions[node] = (left + i * (right - left) / (len(upper_nodes) - 1), 160)
+    center_x, center_y = width / 2, 320
+    radius = min(width * 0.38, 205)
+    positions = {"0": (center_x, center_y + radius)}
+    other_nodes = nodes[1:]
+    for i, node in enumerate(other_nodes):
+        angle = math.pi - (i + 1) * math.pi / (len(other_nodes) + 1)
+        positions[node] = (center_x + radius * math.cos(angle), center_y + radius * math.sin(angle))
 
     # ---------------------------------------------------------------------------
     # Separate components that share both endpoints so parallel paths remain visible
@@ -51,8 +47,12 @@ def render(components, results, voltages, title, out_base):
     for index, component in enumerate(components):
         name, kind, value = component["name"], component["type"], component["value"]
         n1, n2 = component["nodes"]
+        source_sign = 1 if n1 < n2 else -1
         x1, y1 = positions[n1]
         x2, y2 = positions[n2]
+        # Choose endpoint order consistently so reversing a component does not flip its branch lane.
+        if n1 > n2:
+            x1, y1, x2, y2 = x2, y2, x1, y1
         dx, dy = x2 - x1, y2 - y1
         length = math.hypot(dx, dy) or 1
         ux, uy = dx / length, dy / length
@@ -60,16 +60,17 @@ def render(components, results, voltages, title, out_base):
         offset = component_offsets[index]
         start = (x1 + nx * offset, y1 + ny * offset)
         end = (x2 + nx * offset, y2 + ny * offset)
-        symbol_half = 37 if kind == "voltage_source" else 43
-        a = (start[0] + ux * symbol_half, start[1] + uy * symbol_half)
-        b = (end[0] - ux * symbol_half, end[1] - uy * symbol_half)
+        symbol_half = 25 if kind == "voltage_source" else 36
+        cx, cy = (start[0] + end[0]) / 2, (start[1] + end[1]) / 2
+        a = (cx - ux * symbol_half, cy - uy * symbol_half)
+        b = (cx + ux * symbol_half, cy + uy * symbol_half)
 
         add(f'<line x1="{x1}" y1="{y1}" x2="{start[0]}" y2="{start[1]}" class="wire"/>')
         add(f'<line x1="{end[0]}" y1="{end[1]}" x2="{x2}" y2="{y2}" class="wire"/>')
         add(f'<line x1="{start[0]}" y1="{start[1]}" x2="{a[0]}" y2="{a[1]}" class="wire"/>')
         add(f'<line x1="{b[0]}" y1="{b[1]}" x2="{end[0]}" y2="{end[1]}" class="wire"/>')
 
-        mid_x, mid_y = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+        mid_x, mid_y = cx, cy
         if kind == "resistor":
             points = [a]
             for step in range(1, 8):
@@ -83,7 +84,9 @@ def render(components, results, voltages, title, out_base):
             value_label = f"{value:g} Ω"
         elif kind == "voltage_source":
             add(f'<circle cx="{mid_x}" cy="{mid_y}" r="25" class="source"/>')
-            add(f'<text x="{mid_x}" y="{mid_y + 6}" class="source_mark" text-anchor="middle">±</text>')
+            polarity_offset = 12
+            add(f'<text x="{mid_x - ux * polarity_offset * source_sign:.1f}" y="{mid_y - uy * polarity_offset * source_sign + 6:.1f}" class="source_mark" text-anchor="middle">+</text>')
+            add(f'<text x="{mid_x + ux * polarity_offset * source_sign:.1f}" y="{mid_y + uy * polarity_offset * source_sign + 6:.1f}" class="source_mark" text-anchor="middle">−</text>')
             value_label = f"{value:g} V source"
         else:
             add(f'<rect x="{mid_x - 29}" y="{mid_y - 21}" width="58" height="42" rx="8" class="other"/>')
@@ -95,8 +98,8 @@ def render(components, results, voltages, title, out_base):
             measured = f"{component_v:.2f} V · {current * 1000:.2f} mA · {power * 1000:.2f} mW"
         else:
             measured = "No solved values"
-        label_x = mid_x + nx * (30 + abs(offset) * 0.18)
-        label_y = mid_y + ny * (30 + abs(offset) * 0.18)
+        label_x = mid_x + nx * (49 + abs(offset) * 0.65)
+        label_y = mid_y + ny * (49 + abs(offset) * 0.65)
         add(f'<text x="{label_x}" y="{label_y}" class="component" text-anchor="middle">{escape(str(name))} · {escape(value_label)}</text>')
         add(f'<text x="{label_x}" y="{label_y + 18}" class="measure" text-anchor="middle">{escape(measured)}</text>')
 

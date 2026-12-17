@@ -1,5 +1,7 @@
 """Solve DC resistor circuits with ideal voltage sources using MNA."""
 
+import math
+
 GROUND = "0"
 
 
@@ -9,7 +11,8 @@ def _gauss_solve(A, b):
     M = [row[:] + [b[i]] for i, row in enumerate(A)]
     for col in range(n):
         pivot = max(range(col, n), key=lambda r: abs(M[r][col]))
-        if abs(M[pivot][col]) < 1e-12:
+        row_scale = max((abs(value) for value in M[pivot][:-1]), default=0.0)
+        if row_scale == 0 or abs(M[pivot][col]) <= math.ulp(1.0) * n * row_scale:
             raise ValueError(
                 "Circuit is unsolvable (floating node, short circuit, "
                 "or missing ground node '0')."
@@ -35,6 +38,31 @@ class Circuit:
     """
 
     def __init__(self, components):
+        if not isinstance(components, list) or not components:
+            raise ValueError("components must be a non-empty list")
+        names = set()
+        for index, component in enumerate(components):
+            label = f"component {index + 1}"
+            if not isinstance(component, dict):
+                raise ValueError(f"{label} must be an object")
+            kind, name = component.get("type"), component.get("name")
+            nodes, value = component.get("nodes"), component.get("value")
+            label = name if isinstance(name, str) and name else label
+            if kind not in {"resistor", "voltage_source"}:
+                raise ValueError(f"{label}: unsupported type {kind!r}")
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError(f"{label}: name must be a non-empty string")
+            if name in names:
+                raise ValueError(f"duplicate component name {name!r}")
+            names.add(name)
+            if not isinstance(nodes, list) or len(nodes) != 2 or any(not isinstance(node, str) for node in nodes):
+                raise ValueError(f"{label}: nodes must be two string identifiers")
+            if nodes[0] == nodes[1]:
+                raise ValueError(f"{label}: terminals must use different nodes")
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                raise ValueError(f"{label}: value must be a finite number")
+            if kind == "resistor" and value <= 0:
+                raise ValueError(f"{label}: resistance must be > 0")
         self.components = components
 
     def solve(self):
@@ -61,8 +89,6 @@ class Circuit:
         for c in comps:
             if c["type"] != "resistor":
                 continue
-            if c["value"] <= 0:
-                raise ValueError(f"{c['name']}: resistance must be > 0")
             g = 1.0 / c["value"]
             n1, n2 = c["nodes"]
             for x, y, sign in ((n1, n1, 1), (n2, n2, 1), (n1, n2, -1), (n2, n1, -1)):

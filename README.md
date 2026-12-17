@@ -49,13 +49,13 @@ Run the default example and mount a local `output` directory so the SVG is avail
 
 ```sh
 mkdir -p output
-docker run --rm -v "$(pwd)/output:/app/output" circuit-simulator
+docker run --rm --user "$(id -u):$(id -g)" -v "$(pwd)/output:/app/output" circuit-simulator
 ```
 
-The diagram will be at `output/voltage_divider.svg` on the host. To run the other example:
+The diagram will be at `output/voltage_divider.svg` on the host. Running with your host user ID keeps newly generated files writable by your account. To run the other example:
 
 ```sh
-docker run --rm -v "$(pwd)/output:/app/output" circuit-simulator circuits/series_parallel.json
+docker run --rm --user "$(id -u):$(id -g)" -v "$(pwd)/output:/app/output" circuit-simulator circuits/series_parallel.json
 ```
 
 Without the volume mount, the output file stays inside the container at `/app/output/` and is removed when a `--rm` container exits.
@@ -66,6 +66,7 @@ Without the volume mount, the output file stays inside the container at `/app/ou
 - `simulator/circuit.py` builds and solves the circuit equations using Modified Nodal Analysis (MNA). Resistors are represented as conductances, voltage sources add current variables, and Gaussian elimination solves the resulting linear system.
 - `simulator/render.py` writes a self-contained SVG schematic using Python's standard library.
 - `circuits/` contains the example circuit definitions. Each component has a `type`, `name`, two `nodes`, and a numeric `value`. Node `0` is ground. For a voltage source, the first node is its positive terminal.
+- `tests/` contains standard-library unit tests for solving, input validation, and SVG output. Run them with `python3 -m unittest discover -s tests`.
 
 ## Example: voltage divider
 

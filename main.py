@@ -14,11 +14,21 @@ def main():
     path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
         project_dir, "circuits", "voltage_divider.json"
     )
-    with open(path) as f:
-        data = json.load(f)
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, json.JSONDecodeError) as error:
+        print(f"Cannot load circuit file {path!r}: {error}", file=sys.stderr)
+        return 2
 
+    try:
+        if not isinstance(data, dict) or "components" not in data:
+            raise ValueError("circuit file must contain a 'components' list")
+        voltages, results = Circuit(data["components"]).solve()
+    except (TypeError, ValueError, KeyError) as error:
+        print(f"Invalid circuit: {error}", file=sys.stderr)
+        return 2
     print(f"Circuit: {data.get('name', path)}\n")
-    voltages, results = Circuit(data["components"]).solve()
 
     # =============================================================================
     # REPORT SOLUTION
@@ -59,4 +69,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
